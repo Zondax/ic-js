@@ -153,8 +153,33 @@ export const splitString = (
   return (
     splitText(textToSplit).map(
       (data, i, elements) =>
-        `${screenText} [${i + 1}/${elements.length}] ${data}`,
+        `${screenText} [${i + 1}/${elements.length}] : ${data}`,
     ) || []
+  );
+};
+
+export const splitTransactionType = (
+  textToSplit: string,
+  screenText: string,
+): string[] => {
+  const maxCharsAfterColon = 36;
+  const chunks: string[] = [];
+  let remaining = textToSplit;
+
+  while (remaining.length > 0) {
+    if (remaining.length <= maxCharsAfterColon) {
+      chunks.push(remaining);
+      break;
+    }
+
+    // Take exactly 35 characters
+    chunks.push(remaining.substring(0, maxCharsAfterColon));
+    remaining = remaining.substring(maxCharsAfterColon);
+  }
+
+  return chunks.map(
+    (data, i) =>
+      `${screenText} [${i + 1}/${chunks.length}] : ${data}`,
   );
 };
 
@@ -247,6 +272,19 @@ export const formatTokenUlps = ({
   const decimals =
     detailed === "height_decimals" ? maxDisplayedDecimals : decimalsForAmount();
 
+  // For numbers < 1, remove trailing zeros
+  if (converted < 1) {
+    const formatted = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: decimals,
+    })
+      .format(converted);
+
+    // Remove trailing zeros for numbers starting with 0
+    return formatted.replace(/,/g, "'").replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  }
+
+  // For numbers >= 1, keep the specified decimals
   return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,

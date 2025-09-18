@@ -73,7 +73,7 @@ export const toIcrc2ApproveRawRequest = ({
   ...rest
 }: Icrc2ApproveRequest): Icrc2ApproveRawRequest => ({
   ...rest,
-  fee: toNullable(fee ?? TRANSACTION_FEE),
+  fee: toNullable(fee),
   memo: toNullable(icrc1Memo),
   from_subaccount: toNullable(fromSubAccount),
   created_at_time: toNullable(createdAt),

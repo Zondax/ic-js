@@ -4,11 +4,13 @@ import { MAINNET_LEDGER_CANISTER_ID } from "@dfinity/ledger-icp/src/constants/ca
 import { Icrc2ApproveRequest } from "@dfinity/ledger-icp/src/types/ledger_converters";
 import { E8S_PER_TOKEN } from "@dfinity/nns/src/constants/constants";
 import { Principal } from "@dfinity/principal";
+import supportedTokens from "./20250205-supported-tokens.json";
 import {
   arrayOfNumberToUint8Array,
   fromNullable,
   numberToUint8Array,
   uint8ArrayToBigInt,
+  nonNullish,
 } from "@dfinity/utils";
 import { ICRC2ApproveTransferFn } from "./ledger.idl";
 import {
@@ -16,7 +18,9 @@ import {
   defaultCaller,
   splitAccount,
   splitPrincipal,
+  splitTransactionType,
   writeToJson,
+  formatTokenUlps
 } from "./utils";
 
 /**
@@ -37,6 +41,7 @@ import {
 interface Params extends Icrc2ApproveRequest {
   canisterId: Principal;
   owner: Principal;
+  index: number;
 }
 
 // Fee is optional, if not provided, it will be set to 10000 which is the ICP fee
@@ -47,12 +52,18 @@ const createTestVector = (params: Params) => {
   const isICP =
     params.canisterId.toText() === MAINNET_LEDGER_CANISTER_ID.toText();
 
-  let outputTxType = isICP
+  const txTypeText = isICP
     ? "Allow another account to withdraw ICP"
     : "Allow another account to withdraw tokens";
+
+  const outputTxType = splitTransactionType(txTypeText, "Transaction type");
+
+
   const canisterIdOutputs = splitPrincipal(params.canisterId).map(
     (data, i, elements) =>
-      `Canister Id [${i + 1}/${elements.length}] : ${data}`,
+      elements.length === 1
+        ? `Canister Id : ${data}`
+        : `Canister Id [${i + 1}/${elements.length}] : ${data}`,
   );
 
   const fromOutputs = splitAccount(
@@ -70,31 +81,58 @@ const createTestVector = (params: Params) => {
     "Allowed Spender",
   );
 
-  const amountToken = Number(params.amount) / Number(E8S_PER_TOKEN);
-  const paymentOutput = isICP
-    ? `Amount (ICP) : ${amountToken}`
-    : `Amount (Tokens) : ${amountToken}`;
+  const token = supportedTokens.find(
+    (token: any) => token.ledgerCanisterId === params.canisterId.toText(),
+  );
 
-  const expectedAllowance =
-    params.expected_allowance !== undefined
-      ? Number(params.expected_allowance) / Number(E8S_PER_TOKEN)
-      : undefined;
-  const expectedAllowanceOutput =
-    expectedAllowance !== undefined
+  const amountToken = nonNullish(token)
+      ? formatTokenUlps({
+          value: BigInt(params.amount),
+          tokenDecimals: Number(token.decimals),
+          defaultDisplayedDecimals: 4,
+          maxDisplayedDecimals: 8,
+          detailed: true,
+        })
+      : BigInt(params.amount);
+  const paymentOutput = nonNullish(token)
+      ? `Amount (${token.tokenSymbol}) : ${amountToken}`
+      : `Amount (Tokens) : ${amountToken}`;
+
+  let expectedAllowanceOutput: string[] = [];
+  if (params.expected_allowance !== undefined) {
+    const expectedAllowanceToken = nonNullish(token)
+      ? formatTokenUlps({
+          value: BigInt(params.expected_allowance),
+          tokenDecimals: Number(token.decimals),
+          defaultDisplayedDecimals: 4,
+          maxDisplayedDecimals: 8,
+          detailed: true,
+        })
+      : BigInt(params.expected_allowance);
+    expectedAllowanceOutput =
+    expectedAllowanceToken !== undefined
       ? isICP
-        ? [`Expected Current Allowance (ICP) : ${expectedAllowance}`]
-        : [`Expected Current Allowance (Tokens) : ${expectedAllowance}`]
+        ? [`Allowance (${token.tokenSymbol}) : ${expectedAllowanceToken}`]
+        : [`Allowance (Tokens) : ${expectedAllowanceToken}`]
       : [];
+  }
 
   // Do not show fee if it's not present in the request body.
   // Except if it's ICP, in which case we always show the fee.
   let feeOutput: string | undefined;
   if (isICP || params.fee !== undefined) {
-    const feeToken =
-      Number(params.fee ?? ICP_DEFAULT_FEE_E8S) / Number(E8S_PER_TOKEN);
-    feeOutput = isICP
-      ? `Maximum fee (ICP) : ${feeToken}`
-      : `Maximum fee (Tokens) : ${feeToken}`;
+    const feeToken = nonNullish(token)
+      ? formatTokenUlps({
+          value: BigInt(params.fee ?? ICP_DEFAULT_FEE_E8S),
+          tokenDecimals: Number(token.decimals),
+          defaultDisplayedDecimals: 4,
+          maxDisplayedDecimals: 8,
+          detailed: true,
+        })
+      : BigInt(params.fee ?? 0);
+    feeOutput = nonNullish(token)
+      ? `Max fee (${token.tokenSymbol}) : ${feeToken}`
+      : `Max fee (Tokens) : ${feeToken}`; 
   }
 
   const memoOutput =
@@ -103,7 +141,7 @@ const createTestVector = (params: Params) => {
       : "Memo : 0";
 
   const output = [
-    outputTxType,
+    ...outputTxType,
     ...(isICP ? [] : canisterIdOutputs),
     ...fromOutputs,
     ...toOutputs,
@@ -112,16 +150,40 @@ const createTestVector = (params: Params) => {
     ...(feeOutput !== undefined ? [feeOutput] : []),
     memoOutput,
   ];
+
+  // Assign line numbers correctly for multi-line fields
+  let lineNumber = -1;
+  const numberedOutput: string[] = [];
+
+  for (const element of output) {
+    // Check if element already has numbering (e.g., "[1/2]" or "[2/2]")
+    const match = element.match(/\[(\d+)\/\d+\]/);
+    if (match) {
+      // This is part of a multi-line field
+      const partNumber = parseInt(match[1]);
+      if (partNumber === 1) {
+        // First part of a multi-line field, increment line number
+        lineNumber++;
+      }
+      // Use current line number for all parts of the same field
+      numberedOutput.push(`${lineNumber} | ${element}`);
+    } else {
+      // Single-line field
+      lineNumber++;
+      numberedOutput.push(`${lineNumber} | ${element}`);
+    }
+  }
+
   return {
-    blob_candid: createBlob({
+    blob: createBlob({
       arg: IDL.encode(ICRC2ApproveTransferFn.argTypes, [rawRequestBody]),
       methodName: "icrc2_approve",
       canisterId: params.canisterId,
       caller: params.owner,
     }),
-    output: output.map((element, index) => `${index + 1} | ${element}`),
+    output: numberedOutput,
     isICP,
-    name: "ICRC2 Transfer",
+    name: `ICRC2 Transfer ${params.index}`,
     canisterId: params.canisterId.toText(),
     caller: params.owner.toText() ?? defaultCaller.toText(),
     candid_request: rawRequestBody,
@@ -156,6 +218,7 @@ const main = () => {
         },
         amount: BigInt(100_000_000),
         canisterId: canisterId1,
+        index: 1,
       }),
       createTestVector({
         owner: principal1,
@@ -168,6 +231,7 @@ const main = () => {
         fee: BigInt(10_000),
         canisterId: canisterId1,
         createdAt: BigInt(1629200000000000000),
+        index: 2,
       }),
       createTestVector({
         owner: principal1,
@@ -180,6 +244,7 @@ const main = () => {
         fee: BigInt(10_000),
         canisterId: canisterId1,
         createdAt: BigInt(1629200000000000000),
+        index: 3,
       }),
       createTestVector({
         owner: principal1,
@@ -192,6 +257,7 @@ const main = () => {
         fee: BigInt(30_000),
         canisterId: canisterId2,
         createdAt: BigInt(1675249266635000000),
+        index: 4,
       }),
       createTestVector({
         owner: principal2,
@@ -203,6 +269,7 @@ const main = () => {
         icrc1Memo: numberToUint8Array(11223312),
         canisterId: canisterId1,
         createdAt: BigInt(1675249266635000000),
+        index: 5,
       }),
       createTestVector({
         owner: principal2,
@@ -216,6 +283,7 @@ const main = () => {
         fee: BigInt(20_000),
         canisterId: canisterId1,
         createdAt: BigInt(1675249266635000000),
+        index: 6,
       }),
       createTestVector({
         owner: principal2,
@@ -230,6 +298,7 @@ const main = () => {
         fee: BigInt(20_000),
         canisterId: canisterId1,
         createdAt: BigInt(1675249266635000000),
+        index: 7,
       }),
       createTestVector({
         owner: principal1,
@@ -239,6 +308,7 @@ const main = () => {
         },
         amount: BigInt(100_000_000),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
+        index: 8,
       }),
       createTestVector({
         owner: principal2,
@@ -248,6 +318,7 @@ const main = () => {
         },
         amount: BigInt(31_400_000),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
+        index: 9,
       }),
       createTestVector({
         owner: principal2,
@@ -259,6 +330,7 @@ const main = () => {
         fromSubAccount: subaccount2,
         canisterId: MAINNET_LEDGER_CANISTER_ID,
         createdAt: BigInt(1675249266635000000),
+        index: 10,
       }),
       createTestVector({
         owner: principal2,
@@ -270,6 +342,7 @@ const main = () => {
         icrc1Memo: numberToUint8Array(11223312),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
         createdAt: BigInt(1675249266635000000),
+        index: 11,
       }),
       createTestVector({
         owner: principal2,
@@ -281,6 +354,7 @@ const main = () => {
         fee: BigInt(100_000),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
         createdAt: BigInt(1629200000000000000),
+        index: 12,
       }),
       createTestVector({
         owner: principal2,
@@ -294,6 +368,7 @@ const main = () => {
         icrc1Memo: numberToUint8Array(11223312),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
         createdAt: BigInt(1629200000000000000),
+        index: 13,
       }),
       createTestVector({
         owner: principal2,
@@ -307,6 +382,7 @@ const main = () => {
         icrc1Memo: numberToUint8Array(11223312),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
         createdAt: BigInt(1675249266635000000),
+        index: 14,
       }),
       createTestVector({
         owner: principal2,
@@ -321,6 +397,7 @@ const main = () => {
         icrc1Memo: numberToUint8Array(11223312),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
         createdAt: BigInt(1675249266635000000),
+        index: 15,
       }),
       createTestVector({
         owner: principal2,
@@ -335,6 +412,7 @@ const main = () => {
         icrc1Memo: numberToUint8Array(11223312),
         canisterId: MAINNET_LEDGER_CANISTER_ID,
         createdAt: BigInt(1675249266635000000),
+        index: 16,
       }),
     ];
 
