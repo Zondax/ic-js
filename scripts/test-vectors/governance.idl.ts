@@ -26,9 +26,11 @@ const Account = IDL.Record({
   owner: IDL.Opt(IDL.Principal),
   subaccount: IDL.Opt(IDL.Vec(IDL.Nat8)),
 });
+const AccountIdentifier = IDL.Record({ hash: IDL.Vec(IDL.Nat8) });
 const DisburseMaturity = IDL.Record({
-  to_account: IDL.Opt(Account),
   percentage_to_disburse: IDL.Nat32,
+  to_account: IDL.Opt(Account),
+  to_account_identifier: IDL.Opt(AccountIdentifier),
 });
 const RefreshVotingPower = IDL.Record({});
 const ClaimOrRefreshNeuronFromAccount = IDL.Record({
@@ -85,7 +87,6 @@ const StakeMaturity = IDL.Record({
   percentage_to_stake: IDL.Opt(IDL.Nat32),
 });
 const MergeMaturity = IDL.Record({ percentage_to_merge: IDL.Nat32 });
-const AccountIdentifier = IDL.Record({ hash: IDL.Vec(IDL.Nat8) });
 const Amount = IDL.Record({ e8s: IDL.Nat64 });
 const Disburse = IDL.Record({
   to_account: IDL.Opt(AccountIdentifier),

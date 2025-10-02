@@ -11,8 +11,7 @@ import type { AccountIdentifierHex } from "../types/common";
 
 export const accountIdentifierToBytes = (
   accountIdentifier: AccountIdentifierHex,
-): Uint8Array =>
-  Uint8Array.from(Buffer.from(accountIdentifier, "hex")).subarray(4);
+): Uint8Array => Uint8Array.from(Buffer.from(accountIdentifier, "hex"));
 
 export const accountIdentifierFromBytes = (
   accountIdentifier: Uint8Array,

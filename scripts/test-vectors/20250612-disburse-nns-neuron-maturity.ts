@@ -38,7 +38,7 @@ const createDisburseMaturityVector = ({
   const outputs = [
     `Transaction type : Disburse Maturity`,
     `Neuron ID : ${neuronId}`,
-    `Percentage to Disburse : ${percentageToDisburse}%`,
+    `Pct to Disburse : ${percentageToDisburse}%`,
   ];
 
   if (toAccountIdentifier) {
@@ -55,15 +55,38 @@ const createDisburseMaturityVector = ({
     outputs.push(...fromOutputs);
   }
 
+    // Assign line numbers correctly for multi-line fields
+    let lineNumber = -1;
+    const numberedOutput: string[] = [];
+  
+  for (const element of outputs) {
+    // Check if element already has numbering (e.g., "[1/2]" or "[2/2]")
+    const match = element.match(/\[(\d+)\/\d+\]/);
+    if (match) {
+      // This is part of a multi-line field
+      const partNumber = parseInt(match[1]);
+      if (partNumber === 1) {
+        // First part of a multi-line field, increment line number
+        lineNumber++;
+      }
+      // Use current line number for all parts of the same field
+      numberedOutput.push(`${lineNumber} | ${element}`);
+    } else {
+      // Single-line field
+      lineNumber++;
+      numberedOutput.push(`${lineNumber} | ${element}`);
+    }
+  }
+
   return {
-    blob_candid: createBlob({
+    blob: createBlob({
       arg: IDL.encode(ManageNeuronFn.argTypes, [rawRequestBody]),
       methodName: "manage_neuron",
     }),
     name: `Disburse Neuron Maturity - ${index}`,
     candid_request: rawRequestBody,
-    outputs: outputs.map((element, index) => `${index + 1} | ${element}`),
-    isValid,
+    output: numberedOutput,
+    valid: isValid,
   };
 };
 
@@ -109,14 +132,29 @@ const main = () => {
         neuronId: mockNeuronId2,
         percentageToDisburse: 25,
         index: 5,
+      }),
+      createDisburseMaturityVector({
+        neuronId: mockNeuronId2,
+        percentageToDisburse: 25,
+        index: 6,
         // d4685b31 b5145050 8aff0331 584df769
         toAccountIdentifier:
           "d4685b31b51450508aff0331584df7692a84467b680326f5c5f7d30ae711682f",
       }),
       createDisburseMaturityVector({
         neuronId: mockNeuronId2,
+        percentageToDisburse: 25,
+        index: 7,
+        // d4685b31 b5145050 8aff0331 584df769
+        toAccount: {
+          owner: principal1,
+          subaccount: subaccount1,
+        },
+      }),
+      createDisburseMaturityVector({
+        neuronId: mockNeuronId2,
         percentageToDisburse: 50,
-        index: 6,
+        index: 8,
         toAccount: {
           owner: principal1,
           subaccount: subaccount1,
@@ -125,7 +163,7 @@ const main = () => {
       createDisburseMaturityVector({
         neuronId: mockNeuronId,
         percentageToDisburse: 75,
-        index: 7,
+        index: 9,
         toAccount: {
           owner: principal2,
           subaccount: subaccount2,
@@ -135,7 +173,7 @@ const main = () => {
       createDisburseMaturityVector({
         neuronId: mockNeuronId2,
         percentageToDisburse: 110,
-        index: 8,
+        index: 10,
       }),
     ];
 
